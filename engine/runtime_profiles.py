@@ -1,16 +1,21 @@
 """Reviewed application identities; never infer compatibility from a version prefix."""
 PRIMARY_VERSION = '11.5.0'
 PROFILE_PREFIX = 'jy14-headless-macos-'
-WINDOWS_PROFILE = 'jy14-headless-windows-11.5.0.14471'
+WINDOWS_PROFILE_115 = 'jy14-headless-windows-11.5.0.14471'
+WINDOWS_PROFILE_118 = 'jy14-headless-windows-11.8.0.14778'
+WINDOWS_PROFILE = WINDOWS_PROFILE_115
+WINDOWS_PROFILES = frozenset((WINDOWS_PROFILE_115, WINDOWS_PROFILE_118))
 PROFILES = {
     '11.5.0': '2041482a1aaeffa4d8bd69b836f8cf38807aaad8021bca410d567c59af3bccfa',
     '11.4.2': '632c8ddd09ff4a54f876cd8142eb505055ee26d944199506b230949b7e106bd1',
     '11.4.0': 'a1693070036a6678bb5db35f71d2105812ad24a2370e7e91c78712cc0d6455f3',
 }
 MACOS_EXPORT_PROFILES = frozenset(PROFILE_PREFIX + v for v in ('11.5.0', '11.4.2'))
-EXPORT_PROFILES = MACOS_EXPORT_PROFILES | {WINDOWS_PROFILE}
+EXPORT_PROFILES = MACOS_EXPORT_PROFILES | {WINDOWS_PROFILE_115}
 RESOURCE_CAPTURE_PROFILE = PROFILE_PREFIX + '11.4.2'
-TIMELINE_SCHEMAS = frozenset((('185.0.0', 360000), ('187.0.0', 360000)))
+TIMELINE_SCHEMAS = frozenset(
+    (('185.0.0', 360000), ('187.0.0', 360000), ('193.0.0', 360000))
+)
 
 
 def validate_timeline_schema(timeline, runtime_profile=None):
@@ -18,10 +23,13 @@ def validate_timeline_schema(timeline, runtime_profile=None):
     if type(schema[1]) is not int or schema not in TIMELINE_SCHEMAS:
         raise ValueError('Unexpected native timeline version')
     if runtime_profile is not None:
-        known = {PROFILE_PREFIX + version for version in PROFILES} | {WINDOWS_PROFILE}
-        reviewed_115 = {PROFILE_PREFIX + '11.5.0', WINDOWS_PROFILE}
-        if runtime_profile not in known or (schema[0] == '187.0.0' and
-                                           runtime_profile not in reviewed_115):
+        known = {PROFILE_PREFIX + version for version in PROFILES} | WINDOWS_PROFILES
+        allowed = {('185.0.0', 360000)}
+        if runtime_profile in {PROFILE_PREFIX + '11.5.0', WINDOWS_PROFILE_115}:
+            allowed.add(('187.0.0', 360000))
+        if runtime_profile == WINDOWS_PROFILE_118:
+            allowed.update((('187.0.0', 360000), ('193.0.0', 360000)))
+        if runtime_profile not in known or schema not in allowed:
             raise ValueError('Native timeline schema is incompatible with this runtime profile')
     return schema
 
@@ -35,6 +43,10 @@ def saved_schema_upgrade(expected, actual, runtime_profile):
     if (runtime_profile == PROFILE_PREFIX + '11.5.0' and before == ('185.0.0', 360000)
             and after == ('187.0.0', 360000)
             and actual.get('last_modified_platform', {}).get('app_version') == '11.5.0'):
+        return {'timeline_id': actual['id'], 'before': before[0], 'after': after[0]}
+    if (runtime_profile == WINDOWS_PROFILE_118 and before[0] in {'185.0.0', '187.0.0'}
+            and after == ('193.0.0', 360000)
+            and actual.get('last_modified_platform', {}).get('app_version') == '11.8.0'):
         return {'timeline_id': actual['id'], 'before': before[0], 'after': after[0]}
     raise ValueError('Unreviewed native schema migration')
 

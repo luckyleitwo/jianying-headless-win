@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import os
 from pathlib import Path
 import sys
@@ -22,6 +23,13 @@ ENCRYPT_SYMBOL = (
 )
 ENABLE_SYMBOL = "?enable@EncryptUtils@lvve@@QEAAX_N@Z"
 WINFUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+DECRYPT_EXPORT_RVA = 0x13D67F0
+WINDOWS_115_DLL_SHA256 = "37cadef37daff82e2ecdcd65080b9cbd7f6f9436f5e56c1ffb90c52c408eb7fb"
+WINDOWS_118_DLL_SHA256 = "35d24d493d678eee9d8847d543ceae1dd136d5c51953333ad22213d9cb251fa0"
+DECRYPT_BACKENDS = {
+    WINDOWS_115_DLL_SHA256: None,
+    WINDOWS_118_DLL_SHA256: 0x13D6BB0,
+}
 
 
 class CryptoError(RuntimeError):
@@ -70,6 +78,9 @@ class WindowsDraftCrypto:
         dll_path = self.install_dir / "videoeditor.dll"
         if not dll_path.is_file():
             raise CryptoError("安装目录中缺少 videoeditor.dll")
+        self.dll_sha256 = hashlib.sha256(dll_path.read_bytes()).hexdigest()
+        if self.dll_sha256 not in DECRYPT_BACKENDS:
+            raise CryptoError("当前 videoeditor.dll 不在已审核的 Windows 加解密 profile 中")
         self.cookie = os.add_dll_directory(str(self.install_dir)) if hasattr(os, "add_dll_directory") else None
         old_path = os.environ.get("PATH", "")
         os.environ["PATH"] = str(self.install_dir) + os.pathsep + old_path
@@ -77,9 +88,22 @@ class WindowsDraftCrypto:
             self.dll = ctypes.WinDLL(str(dll_path), winmode=0x100 | 0x400 | 0x800, use_last_error=True)
         finally:
             os.environ["PATH"] = old_path
-        self.decrypt_fn = self._bind(DECRYPT_SYMBOL, WINFUNCTYPE(
-            ctypes.POINTER(MsvcString), ctypes.c_void_p, ctypes.POINTER(MsvcString),
-            ctypes.POINTER(MsvcString), ctypes.POINTER(MsvcString), ctypes.POINTER(ctypes.c_bool)))
+        decrypt_backend = DECRYPT_BACKENDS[self.dll_sha256]
+        if decrypt_backend is None:
+            self.decrypt_fn = self._bind(DECRYPT_SYMBOL, WINFUNCTYPE(
+                ctypes.POINTER(MsvcString), ctypes.c_void_p, ctypes.POINTER(MsvcString),
+                ctypes.POINTER(MsvcString), ctypes.POINTER(MsvcString), ctypes.POINTER(ctypes.c_bool)))
+        else:
+            export_address = ctypes.cast(self.dll[DECRYPT_SYMBOL], ctypes.c_void_p).value
+            module_base = export_address - DECRYPT_EXPORT_RVA
+            self.decrypt_fn = WINFUNCTYPE(
+                None,
+                ctypes.POINTER(MsvcString),
+                ctypes.POINTER(MsvcString),
+                ctypes.POINTER(MsvcString),
+                ctypes.POINTER(ctypes.c_bool),
+                ctypes.c_int,
+            )(module_base + decrypt_backend)
         self.encrypt_fn = self._bind(ENCRYPT_SYMBOL, WINFUNCTYPE(
             ctypes.POINTER(MsvcString), ctypes.c_void_p, ctypes.POINTER(MsvcString), ctypes.POINTER(MsvcString)))
         self.enable_fn = self._bind(ENABLE_SYMBOL, WINFUNCTYPE(None, ctypes.c_void_p, ctypes.c_bool))
@@ -94,10 +118,14 @@ class WindowsDraftCrypto:
     def decrypt(self, payload: bytes) -> bytes:
         source, parameters = MsvcStringArg(payload), MsvcStringArg(b"{}")
         output, ok = MsvcString(), ctypes.c_bool(False)
-        self.decrypt_fn(None, ctypes.byref(output), ctypes.byref(source.value),
-                        ctypes.byref(parameters.value), ctypes.byref(ok))
+        if DECRYPT_BACKENDS[self.dll_sha256] is None:
+            self.decrypt_fn(None, ctypes.byref(output), ctypes.byref(source.value),
+                            ctypes.byref(parameters.value), ctypes.byref(ok))
+        else:
+            self.decrypt_fn(ctypes.byref(output), ctypes.byref(source.value),
+                            ctypes.byref(parameters.value), ctypes.byref(ok), 1)
         result = _bytes(output)
-        if not ok.value or not result:
+        if not result or (DECRYPT_BACKENDS[self.dll_sha256] is None and not ok.value):
             raise CryptoError("草稿解密失败")
         return result
 

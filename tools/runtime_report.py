@@ -34,7 +34,7 @@ def windows_report():
         result.setdefault('identity_matched', False)
         result.update(status='unavailable', reason=type(error).__name__,
                       official_signature_verified=False,
-                      next_step='Check the official Jianying 11.5.0.14471 installation; '
+                      next_step='Check the official Jianying 11.5.0.14471 or 11.8.0.14778 installation; '
                                 'no personal paths are included.')
         return result
     result['status'] = 'identity-verified'

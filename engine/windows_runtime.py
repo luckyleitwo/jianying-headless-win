@@ -22,6 +22,7 @@ TIMELINE_FILE = "draft_content.json"
 PROFILE_PREFIX = "jy14-headless-windows-"
 WINDOWS_PROFILES = {
     "11.5.0.14471": "37cadef37daff82e2ecdcd65080b9cbd7f6f9436f5e56c1ffb90c52c408eb7fb",
+    "11.8.0.14778": "35d24d493d678eee9d8847d543ceae1dd136d5c51953333ad22213d9cb251fa0",
 }
 PUBLISHER = "深圳市脸萌科技有限公司"
 
@@ -70,7 +71,8 @@ def discover_installation():
             actual = digest(dll)
             if actual == WINDOWS_PROFILES[folder.name]:
                 return folder, folder.name, actual
-    raise ValueError("未找到已审核的 Windows 剪映 11.5.0.14471；可用 JIANYING_INSTALL_DIR 指定版本目录")
+    raise ValueError("未找到已审核的 Windows 剪映 11.5.0.14471 或 11.8.0.14778；"
+                     "可用 JIANYING_INSTALL_DIR 指定版本目录")
 
 
 def doctor():
@@ -83,7 +85,7 @@ def doctor():
         if not shutil.which(tool):
             raise ValueError(tool + " 未安装或不在 PATH 中")
     return {"status": "ok", "platform": "windows", "architecture": "x64",
-            "app_version": "11.5.0", "app_build": build,
+            "app_version": build.rsplit(".", 1)[0], "app_build": build,
             "install_dir": str(install), "draft_root": str(DRAFT_ROOT),
             "libvideoeditor_sha256": fingerprint,
             "runtime_profile": PROFILE_PREFIX + build,

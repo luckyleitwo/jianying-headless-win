@@ -4,7 +4,7 @@
 Windows 版直接把剪映 Windows 安装目录里的 `videoeditor.dll` 当作草稿加解密引擎，
 并针对 Win32 重新实现了事务锁、文件身份校验、安全描述符复制与排他放置。
 
-**已审核版本：剪映专业版 Windows 11.5.0.14471。**
+**已审核版本：剪映专业版 Windows 11.5.0.14471、11.8.0.14778。**
 
 ## 支持矩阵
 
@@ -17,10 +17,10 @@ Windows 版直接把剪映 Windows 安装目录里的 `videoeditor.dll` 当作�
 | 首页回读 `verify` | 支持 | 支持 |
 | 离线计划编译与音频审听 `edit_plan.py` | 支持 | 支持 |
 | 编辑已有工程副本 `edit` | 未验证 | 支持 |
-| 原生导出 MP4 `export` | **支持（固定 ABI，见限制）** | 支持 |
+| 原生导出 MP4 `export` | 11.5 支持固定 ABI；11.8 在剪映界面导出 | 支持 |
 | 源码包完整性检查 `tools/check_package.py` | 支持 | 支持 |
 
-Windows 原生导出只对 `videoeditor.dll` SHA-256
+Windows 原生导出只对 11.5 的 `videoeditor.dll` SHA-256
 `37cadef37daff82e2ecdcd65080b9cbd7f6f9436f5e56c1ffb90c52c408eb7fb` 启用。
 适配层在隔离子进程中构造时间线、等待 `restoreDraft` 完成，再调用剪映自身的 `ExportService`；
 版本或指纹不同会在加载原生地址前失败关闭（fail closed）。逆向证据和验收记录见
@@ -32,15 +32,15 @@ Windows 原生导出只对 `videoeditor.dll` SHA-256
 | --- | --- |
 | 系统 | 64 位 Windows 10 / 11 |
 | Python | 3.9 或以上，且必须是 **64 位** |
-| 剪映 | 剪映专业版 Windows **11.5.0.14471**，安装在默认位置 |
-| 安装位置 | `%LOCALAPPDATA%\JianyingPro\Apps\11.5.0.14471\`（含 `videoeditor.dll` 与 `JianyingPro.exe`） |
+| 剪映 | 剪映专业版 Windows **11.5.0.14471** 或 **11.8.0.14778** |
+| 安装位置 | 默认目录或通过 `JIANYING_INSTALL_DIR` 指定的版本目录（含 `videoeditor.dll` 与 `JianyingPro.exe`） |
 | 草稿目录 | `%LOCALAPPDATA%\JianyingPro\User Data\Projects\com.lveditor.draft` |
 | 其它工具 | `ffmpeg`、`ffprobe`、`clang-cl` 在 `PATH` 中；Visual Studio 2022 Build Tools（MSVC x64） |
 
 安装目录也可用环境变量显式指定：
 
 ```powershell
-$env:JIANYING_INSTALL_DIR = "C:\path\to\11.5.0.14471"
+$env:JIANYING_INSTALL_DIR = "D:\JianyingPro\11.8.0.14778"
 ```
 
 版本号、`videoeditor.dll` 的 SHA-256 和 `JianyingPro.exe` 的 Authenticode 发布者
@@ -105,7 +105,8 @@ python engine\native_export.py `
 新增文件：
 
 - `engine/windows_runtime.py` — Windows 运行时适配（发现安装、体检、签名、加密桥接、锁、DACL、快照）。
-- `bridge/windows_crypto.py` — 调用 `videoeditor.dll` 的 `EncryptUtils` 导出符号进行加解密。
+- `bridge/windows_crypto.py` — 调用 `videoeditor.dll` 的 `EncryptUtils` 导出符号进行加解密；
+  11.8 使用该精确指纹下经过验证的内部解密主体，避开未由剪映宿主初始化的公开包装器配置门。
 - `engine/native_export_windows.cpp` — Windows MSVC ABI 原生恢复与导出桥接。
 - `tools/windows_native_toolchain.py` — 发现 `vcvars64.bat` 与 `clang-cl`，按次构建隔离助手。
 - `tests/test_windows_runtime.py` — 真机事务、加解密回环与平台门禁测试。
@@ -125,7 +126,10 @@ macOS 的 `engine/native_export.cpp` 与 `tools/build_toolchain.py` 保持原样
 
 ## 已知限制
 
-- 仅支持 **11.5.0.14471**。其它 11.5.x 补丁版本需要重新采集应用身份、草稿根与结构基线后才能加入。
+- Windows 草稿链路支持 **11.5.0.14471** 和 **11.8.0.14778**。其它补丁版本需要重新采集应用身份、
+  DLL 指纹、加解密 ABI 与时间线结构后才能加入。
+- 11.8 保存的时间线结构为 `193.0.0`，已在只读回读中验证；11.8 原生导出 ABI 尚未适配，
+  成片请在剪映界面导出。
 - `edit`（在副本中修改已有工程）在 Windows 上仍未验证。
 - Windows 原生导出当前只验收了本地单时间线的视频、源音频与基础文本；蒙版会明确拒绝，
   复合片段、转场、特效等资源仍需分别补充 Windows 像素级验收。
@@ -137,7 +141,7 @@ macOS 的 `engine/native_export.cpp` 与 `tools/build_toolchain.py` 保持原样
 
 | 看到什么 | 原因或下一步 |
 | --- | --- |
-| `未找到已审核的 Windows 剪映 11.5.0.14471` | 安装版本不匹配；用 `JIANYING_INSTALL_DIR` 指定 11.5.0.14471 目录，或升级/降级到该版本 |
+| `未找到已审核的 Windows 剪映` | 安装版本不匹配；用 `JIANYING_INSTALL_DIR` 指定 11.5.0.14471 或 11.8.0.14778 目录 |
 | `videoeditor.dll` 指纹不匹配 | 该补丁版本的库与已审版本不同；需要重新采集并登记新 profile，不要修改期望哈希 |
 | `Windows 剪映 Authenticode 签名或发布者验证失败` | 安装包来源可疑或文件被改动；请从官方渠道重新安装 |
 | `剪映默认本地草稿目录尚未初始化` | 先打开剪映、创建并保存一个空白工程、正常退出 |

@@ -48,6 +48,16 @@ def require(value, message):
         raise ValueError(message)
 
 
+def same_path(value, path):
+    """Compare editor paths stored with either native or forward-slash separators."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return Path(value).resolve(strict=False) == Path(path).resolve(strict=False)
+    except (OSError, ValueError):
+        return False
+
+
 def identifier():
     return str(uuid.uuid4()).upper()
 
@@ -482,7 +492,8 @@ def verify_structure(timeline, metadata, plan, assets, target, allow_native_reso
     validate_timeline_schema(timeline, runtime_profile)
     require(all(timeline['canvas_config'][k] == plan['canvas'][k] for k in ('width', 'height')), 'Canvas changed')
     require(timeline.get('fps', 30) == plan['canvas']['fps'], 'Timeline frame rate changed')
-    require(metadata['draft_fold_path'] == str(target) and metadata['draft_name'] == target.name, 'Draft identity mismatch')
+    require(same_path(metadata['draft_fold_path'], target)
+            and metadata['draft_name'] == target.name, 'Draft identity mismatch')
     require(len(timeline.get('tracks', [])) == len(plan['tracks']), 'Track count changed')
     index = {}
     for bucket, mats in timeline['materials'].items():
@@ -592,7 +603,7 @@ def verify_build(out):
     require(files_manifest(out / 'draft') == record['files'], 'Built draft changed')
     plan = read_json(out / 'plan.json')
     target = nd.DRAFT_ROOT / plan['name']
-    require(record['target'] == str(target), 'Build target is not the planned direct-child draft')
+    require(same_path(record['target'], target), 'Build target is not the planned direct-child draft')
     h = nd.helper()
     timeline = h._decrypt_metadata_in_memory(out / 'draft' / nd.TIMELINE_FILE)
     metadata = h._decrypt_metadata_in_memory(out / 'draft/draft_meta_info.json')
@@ -684,12 +695,12 @@ def publish(out, audit, resume=False, verify_build_fn=None, verify_live_fn=None)
     try:
         root = h._snapshot_file(nd.DRAFT_ROOT / 'root_meta_info.json', 'home index')
         original = h._parse_strict_json(root.content, 'home index')
-        require(original['root_path'] == str(nd.DRAFT_ROOT), 'Home index root path mismatch')
-        entries = [e for e in original['all_draft_store'] if e.get('draft_fold_path') == str(target)
+        require(same_path(original['root_path'], nd.DRAFT_ROOT), 'Home index root path mismatch')
+        entries = [e for e in original['all_draft_store'] if same_path(e.get('draft_fold_path'), target)
                    or e.get('draft_id') == record['draft_id']]
         if entries:
             require(resume and len(entries) == 1 and entries[0].get('draft_id') == record['draft_id']
-                    and entries[0].get('draft_fold_path') == str(target), 'Draft registration conflicts')
+                    and same_path(entries[0].get('draft_fold_path'), target), 'Draft registration conflicts')
             phase = 'index_already_registered'
             result = dict(verify_live_fn(out), status='already_registered', index_written=False, audit=str(audit))
             write(audit / 'result.json', result)
@@ -771,7 +782,8 @@ def verify_live(out):
     require(nd.digest(out / 'plan.json') == record['plan_sha256'], 'Plan changed')
     font_assets = fonts.recorded_assets(record, plan)
     target = nd.DRAFT_ROOT / plan['name']
-    require(str(target) == record['target'] and target.is_dir() and not target.is_symlink(), 'Invalid target directory')
+    require(same_path(record['target'], target) and target.is_dir() and not target.is_symlink(),
+            'Invalid target directory')
     h = nd.helper()
     timeline = h._decrypt_metadata_in_memory(target / nd.TIMELINE_FILE)
     metadata = h._decrypt_metadata_in_memory(target / 'draft_meta_info.json')
@@ -793,7 +805,8 @@ def verify_live(out):
     font_files = fonts.verify_assets(font_assets, timeline, target, target) if font_assets is not None else 0
     root = read_json(nd.DRAFT_ROOT / 'root_meta_info.json')
     entries = [e for e in root['all_draft_store'] if e.get('draft_id') == record['draft_id']]
-    require(len(entries) == 1 and entries[0]['draft_fold_path'] == str(target), 'Home registration missing or ambiguous')
+    require(len(entries) == 1 and same_path(entries[0]['draft_fold_path'], target),
+            'Home registration missing or ambiguous')
     return {'status': 'verified', 'draft': str(target), 'name': target.name, 'duration_us': timeline.get('duration', 0),
             'native_timeline_schema': timeline['new_version'],
             'tracks': [{'type': t['type'], 'segments': len(t['segments'])} for t in timeline.get('tracks', [])],

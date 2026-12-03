@@ -83,9 +83,9 @@ class PublishTransaction(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(prefix='case-', dir=WORK))
         self.root = self.folder / 'projects'
         self.root.mkdir()
-        self.original = {'root_path': str(self.root), 'draft_ids': 7,
+        self.original = {'root_path': self.root.as_posix(), 'draft_ids': 7,
                          'all_draft_store': [{'draft_id': 'existing', 'draft_name': 'untouched',
-                                              'draft_fold_path': str(self.root / 'existing')}]}
+                                              'draft_fold_path': (self.root / 'existing').as_posix()}]}
         (self.root / 'root_meta_info.json').write_bytes(runtime.packed(self.original))
         self.build = self.folder / 'build'
         (self.build / 'draft').mkdir(parents=True)
@@ -158,6 +158,10 @@ class PlatformGates(unittest.TestCase):
         self.assertIsNone(native_export.require_supported_platform())
         self.assertIn(profiles.WINDOWS_PROFILE, profiles.EXPORT_PROFILES)
         profiles.validate_export_profiles(profiles.WINDOWS_PROFILE, profiles.WINDOWS_PROFILE)
+        with self.assertRaises(ValueError):
+            profiles.validate_export_profiles(
+                profiles.WINDOWS_PROFILE_118, profiles.WINDOWS_PROFILE_118
+            )
 
     def test_timeline_filename_follows_the_platform(self):
         self.assertEqual(runtime.TIMELINE_FILE, 'draft_content.json')
@@ -169,6 +173,10 @@ class PlatformGates(unittest.TestCase):
         new = {'new_version': '187.0.0', 'version': 360000}
         profiles.validate_timeline_schema(old, profiles.WINDOWS_PROFILE)
         profiles.validate_timeline_schema(new, profiles.WINDOWS_PROFILE)
+        windows_118 = {'new_version': '193.0.0', 'version': 360000}
+        profiles.validate_timeline_schema(windows_118, profiles.WINDOWS_PROFILE_118)
+        with self.assertRaises(ValueError):
+            profiles.validate_timeline_schema(windows_118, profiles.WINDOWS_PROFILE)
         with self.assertRaises(ValueError):
             profiles.validate_timeline_schema(new, profiles.PROFILE_PREFIX + '11.4.2')
 

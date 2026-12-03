@@ -42,6 +42,10 @@ class RuntimeProfiles(unittest.TestCase):
         for a,b in [('11.4.2','11.5.0'),('11.5.0','11.4.2'),('11.4.0','11.4.0'),('11.5.1','11.5.1')]:
             with self.subTest(a=a,b=b),self.assertRaises(ValueError):
                 profiles.validate_export_profiles(profiles.PROFILE_PREFIX+a,profiles.PROFILE_PREFIX+b)
+        with self.assertRaises(ValueError):
+            profiles.validate_export_profiles(
+                profiles.WINDOWS_PROFILE_118, profiles.WINDOWS_PROFILE_118
+            )
 
     def test_resource_pairing_keeps_capture_provenance(self):
         for p in profiles.MACOS_EXPORT_PROFILES:
@@ -56,6 +60,7 @@ class RuntimeProfiles(unittest.TestCase):
     def test_timeline_schema_is_version_scoped(self):
         old = {'new_version':'185.0.0','version':360000}
         new = {'new_version':'187.0.0','version':360000}
+        windows_118 = {'new_version':'193.0.0','version':360000}
         for version in ('11.4.0','11.4.2','11.5.0'):
             profiles.validate_timeline_schema(old,profiles.PROFILE_PREFIX+version)
         profiles.validate_timeline_schema(new,profiles.PROFILE_PREFIX+'11.5.0')
@@ -64,6 +69,9 @@ class RuntimeProfiles(unittest.TestCase):
                 profiles.validate_timeline_schema(new,profiles.PROFILE_PREFIX+version)
         for bad in [dict(new,new_version='188.0.0'),dict(new,version=360001),dict(new,version=360000.0)]:
             with self.assertRaises(ValueError): profiles.validate_timeline_schema(bad)
+        profiles.validate_timeline_schema(windows_118, profiles.WINDOWS_PROFILE_118)
+        with self.assertRaises(ValueError):
+            profiles.validate_timeline_schema(windows_118, profiles.WINDOWS_PROFILE_115)
 
     def test_ui_upgrade_is_reported_without_mutating_evidence(self):
         old={'id':'sample','new_version':'185.0.0','version':360000}
@@ -76,6 +84,31 @@ class RuntimeProfiles(unittest.TestCase):
         with self.assertRaises(ValueError): profiles.saved_schema_upgrade(new,old,runtime)
         with self.assertRaises(ValueError):
             profiles.saved_schema_upgrade(old,dict(new,last_modified_platform={}),runtime)
+
+    def test_windows_118_ui_upgrade_is_exactly_scoped(self):
+        old = {'id':'sample','new_version':'185.0.0','version':360000}
+        new = dict(
+            old,
+            new_version='193.0.0',
+            last_modified_platform={'app_version':'11.8.0'},
+        )
+        change = profiles.saved_schema_upgrade(
+            old, new, profiles.WINDOWS_PROFILE_118
+        )
+        self.assertEqual(
+            change,
+            {'timeline_id':'sample','before':'185.0.0','after':'193.0.0'},
+        )
+        with self.assertRaises(ValueError):
+            profiles.saved_schema_upgrade(
+                old, new, profiles.WINDOWS_PROFILE_115
+            )
+        with self.assertRaises(ValueError):
+            profiles.saved_schema_upgrade(
+                old,
+                dict(new, last_modified_platform={'app_version':'11.8.1'}),
+                profiles.WINDOWS_PROFILE_118,
+            )
 
 
 if __name__=='__main__':
